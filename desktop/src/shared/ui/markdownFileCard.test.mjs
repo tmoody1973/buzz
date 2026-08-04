@@ -46,6 +46,8 @@ test("resolveFileCard: builds a card for a generic file, preferring imeta filena
   assert.deepEqual(card, {
     href: PDF_URL,
     filename: "Q3-budget.pdf",
+    kind: "pdf",
+    mime: "application/pdf",
     size: 2048,
   });
 });
@@ -57,6 +59,7 @@ test("resolveFileCard: falls back to link child text when imeta has no filename"
     "  archive.zip  ",
   );
   assert.equal(card?.filename, "archive.zip");
+  assert.equal(card?.kind, "generic");
   assert.equal(card?.size, undefined);
 });
 
@@ -74,6 +77,38 @@ test("resolveFileCard: octet-stream (no magic bytes) is treated as a file", () =
     "",
   );
   assert.equal(card?.filename, "notes.txt");
+  assert.equal(card?.kind, "generic");
+});
+
+test("resolveFileCard: classifies CSV by MIME", () => {
+  const url = `https://relay.example/media/${"c".repeat(64)}.txt`;
+  const card = resolveFileCard(
+    { m: "text/csv", filename: "pipeline.csv" },
+    url,
+    "",
+  );
+  assert.equal(card?.kind, "csv");
+  assert.equal(card?.mime, "text/csv");
+});
+
+test("resolveFileCard: classifies CSV by filename when upload MIME is generic", () => {
+  const url = `https://relay.example/media/${"d".repeat(64)}.bin`;
+  const card = resolveFileCard(
+    { m: "application/octet-stream", filename: "pipeline.csv" },
+    url,
+    "",
+  );
+  assert.equal(card?.kind, "csv");
+});
+
+test("resolveFileCard: classifies PDF by filename when upload MIME is generic", () => {
+  const url = `https://relay.example/media/${"e".repeat(64)}.bin`;
+  const card = resolveFileCard(
+    { m: "application/octet-stream", filename: "report.pdf" },
+    url,
+    "",
+  );
+  assert.equal(card?.kind, "pdf");
 });
 
 // ── resolveSnapshotCard ───────────────────────────────────────────────────────

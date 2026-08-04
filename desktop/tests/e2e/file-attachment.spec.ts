@@ -47,9 +47,13 @@ test("upload a file and see a FileCard in the timeline", async ({ page }) => {
   // escapes the webview to the OS browser and hits a corporate CDN page.
   const card = page.getByTestId("file-card").last();
   await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute("data-file-kind", "pdf");
   await expectCornerRadiusPx(card, 16);
   await expectSmoothCorners(card);
   await expect(card).toContainText("quarterly-report.pdf");
+  await expect(
+    card.getByRole("button", { name: "Preview quarterly-report.pdf" }),
+  ).toBeVisible();
 
   await card.click();
   await expect

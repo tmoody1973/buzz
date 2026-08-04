@@ -1422,7 +1422,13 @@ function createMarkdownComponents(
     );
     if (card) {
       return (
-        <FileCard href={card.href} filename={card.filename} size={card.size} />
+        <FileCard
+          href={card.href}
+          filename={card.filename}
+          kind={card.kind}
+          mime={card.mime}
+          size={card.size}
+        />
       );
     }
 
