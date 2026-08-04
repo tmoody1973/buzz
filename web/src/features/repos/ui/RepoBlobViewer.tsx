@@ -7,8 +7,16 @@
  * Object URLs for image/binary are created in a local effect and revoked on
  * unmount or input change — they are never cached inside React Query results.
  */
-import { ArrowLeft, Check, Copy, Download, FileText, Play } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Download,
+  Expand,
+  FileText,
+  Play,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -142,6 +150,73 @@ function ImageView({
   );
 }
 
+function PdfView({ bytes, filename }: { bytes: Uint8Array; filename: string }) {
+  const url = useObjectUrl(bytes, "application/pdf");
+  if (!url) return null;
+  return (
+    <iframe
+      title={filename}
+      src={url}
+      className="h-[80vh] w-full rounded-lg border border-black/10 bg-white dark:border-white/10"
+    />
+  );
+}
+
+const MAX_CSV_PREVIEW_ROWS = 200;
+const MAX_CSV_PREVIEW_COLUMNS = 50;
+
+function CsvView({ rows }: { rows: string[][] }) {
+  const visibleRows = rows.slice(0, MAX_CSV_PREVIEW_ROWS);
+  const maxColumns = Math.min(
+    MAX_CSV_PREVIEW_COLUMNS,
+    Math.max(0, ...visibleRows.map((row) => row.length)),
+  );
+  const columnKeys = Array.from({ length: maxColumns }, (_, i) => `c-${i}`);
+  const truncatedRows = rows.length > visibleRows.length;
+  const truncatedColumns = rows.some((row) => row.length > maxColumns);
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-black/10 bg-white/50 dark:border-white/10 dark:bg-white/5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-black/10 px-3 py-2 text-xs text-black/60 dark:border-white/10 dark:text-white/60">
+        <span>{rows.length.toLocaleString()} row(s)</span>
+        <span>·</span>
+        <span>showing up to {maxColumns.toLocaleString()} column(s)</span>
+        {(truncatedRows || truncatedColumns) && (
+          <>
+            <span>·</span>
+            <span>preview truncated for browser performance</span>
+          </>
+        )}
+      </div>
+      <div className="max-h-[80vh] overflow-auto">
+        <table className="min-w-full border-collapse text-left font-mono text-xs">
+          <tbody>
+            {visibleRows.map((row, rowIndex) => (
+              <tr
+                // biome-ignore lint/suspicious/noArrayIndexKey: CSV rows have no stable identity.
+                key={rowIndex}
+                className="border-b border-black/5 last:border-b-0 dark:border-white/5"
+              >
+                <th className="sticky left-0 z-10 border-r border-black/10 bg-white/90 px-2 py-1 text-right font-normal text-black/40 dark:border-white/10 dark:bg-[#242424]/95 dark:text-white/40">
+                  {rowIndex + 1}
+                </th>
+                {columnKeys.map((columnKey, columnIndex) => (
+                  <td
+                    key={columnKey}
+                    className="max-w-80 whitespace-pre-wrap border-r border-black/5 px-2 py-1 align-top text-black last:border-r-0 dark:border-white/5 dark:text-white"
+                  >
+                    {row[columnIndex] ?? ""}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Runs a repo's HTML in a sandboxed iframe.
  *
@@ -157,13 +232,37 @@ function ImageView({
 const RUN_SANDBOX = "allow-scripts";
 
 function HtmlRunView({ doc }: { doc: string }) {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+
+  async function enterFullscreen() {
+    try {
+      await frameRef.current?.requestFullscreen();
+    } catch {
+      toast.error("Could not enter full screen");
+    }
+  }
+
   return (
-    <iframe
-      title="Repository page (sandboxed)"
-      srcDoc={doc}
-      sandbox={RUN_SANDBOX}
-      className="h-[80vh] w-full rounded-lg border border-black/10 bg-white dark:border-white/10"
-    />
+    <div className="overflow-hidden rounded-lg border border-black/10 bg-white dark:border-white/10">
+      <div className="flex items-center justify-end border-b border-black/10 bg-white/90 px-3 py-2 dark:border-white/10 dark:bg-[#242424]">
+        <Button
+          variant="outline"
+          size="sm"
+          className="border-black/10 bg-white text-black hover:bg-black/5 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
+          onClick={enterFullscreen}
+        >
+          <Expand className="h-4 w-4" />
+          <span className="ml-2">Full screen</span>
+        </Button>
+      </div>
+      <iframe
+        ref={frameRef}
+        title="Repository page (sandboxed)"
+        srcDoc={doc}
+        sandbox={RUN_SANDBOX}
+        className="h-[80vh] w-full bg-white"
+      />
+    </div>
   );
 }
 
@@ -193,6 +292,10 @@ function ViewerBody({
       ) : (
         <TextView content={view.content} />
       );
+    case "csv":
+      return <CsvView rows={view.rows} />;
+    case "pdf":
+      return <PdfView bytes={view.bytes} filename={filename} />;
     case "image":
       return (
         <ImageView
@@ -222,10 +325,9 @@ function ViewerBody({
 export function RepoBlobPage() {
   const { repoId, _splat } = useParams({ from: "/repos/$repoId/blob/$" });
   const filepath = _splat ?? "";
+  const urlSearch = new URLSearchParams(window.location.search);
   const preview =
-    import.meta.env.DEV &&
-    new URLSearchParams(window.location.search).get("preview") ===
-      "repositories";
+    import.meta.env.DEV && urlSearch.get("preview") === "repositories";
   const mockView = preview ? getMockBlob(repoId, filepath) : undefined;
   const showMockBlob = Boolean(mockView);
   const {
@@ -246,7 +348,7 @@ export function RepoBlobPage() {
   const view = mockView ?? fetchedView;
   const isLoading = showMockBlob ? false : isViewLoading;
 
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState(urlSearch.get("run") === "1");
   const isHtml = view?.kind === "html";
   const { data: htmlDoc, isFetching: htmlFetching } = useGitHtmlDoc(
     owner,
@@ -281,9 +383,8 @@ export function RepoBlobPage() {
           {view &&
             (view.kind === "text" ||
               view.kind === "markdown" ||
-              view.kind === "html") && (
-              <CopyTextButton content={view.content} />
-            )}
+              view.kind === "html" ||
+              view.kind === "csv") && <CopyTextButton content={view.content} />}
           {isHtml && (
             <Button
               variant={running ? "secondary" : "default"}
@@ -298,11 +399,12 @@ export function RepoBlobPage() {
           {view &&
             view.kind !== "text" &&
             view.kind !== "markdown" &&
-            view.kind !== "html" && (
+            view.kind !== "html" &&
+            view.kind !== "csv" && (
               <DownloadButton
                 bytes={view.bytes}
                 contentType={
-                  view.kind === "image"
+                  view.kind === "image" || view.kind === "pdf"
                     ? view.contentType
                     : "application/octet-stream"
                 }

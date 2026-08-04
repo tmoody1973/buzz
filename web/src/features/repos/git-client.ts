@@ -174,6 +174,7 @@ export async function readFileContent(
  */
 export const TEXT_PREVIEW_LIMIT_BYTES = 1 * 1024 * 1024;
 export const IMAGE_PREVIEW_LIMIT_BYTES = 10 * 1024 * 1024;
+export const PDF_PREVIEW_LIMIT_BYTES = 25 * 1024 * 1024;
 
 /**
  * Discriminated view of a blob, suitable for rendering. The viewer component
@@ -191,6 +192,13 @@ export type BlobView =
   | { kind: "text"; content: string; sizeBytes: number }
   | { kind: "markdown"; content: string; sizeBytes: number }
   | { kind: "html"; content: string; sizeBytes: number }
+  | { kind: "csv"; content: string; rows: string[][]; sizeBytes: number }
+  | {
+      kind: "pdf";
+      bytes: Uint8Array;
+      contentType: "application/pdf";
+      sizeBytes: number;
+    }
   | { kind: "image"; bytes: Uint8Array; contentType: string; sizeBytes: number }
   | { kind: "binary"; bytes: Uint8Array; sizeBytes: number }
   | {
@@ -211,6 +219,65 @@ const RASTER_IMAGE_MIME: Readonly<Record<string, string>> = {
 
 const MARKDOWN_EXTS = new Set(["md", "markdown"]);
 const HTML_EXTS = new Set(["html", "htm"]);
+const CSV_EXTS = new Set(["csv"]);
+
+export function parseCsvRows(content: string): string[][] {
+  if (content === "") return [];
+
+  const rows: string[][] = [[]];
+  let cell = "";
+  let inQuotes = false;
+
+  function pushCell() {
+    rows[rows.length - 1].push(cell);
+    cell = "";
+  }
+
+  function pushRow() {
+    pushCell();
+    rows.push([]);
+  }
+
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (content[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"' && cell === "") {
+      inQuotes = true;
+    } else if (ch === ",") {
+      pushCell();
+    } else if (ch === "\r") {
+      if (content[i + 1] === "\n") i += 1;
+      pushRow();
+    } else if (ch === "\n") {
+      pushRow();
+    } else {
+      cell += ch;
+    }
+  }
+
+  pushCell();
+
+  const last = rows[rows.length - 1];
+  if (last.length === 1 && last[0] === "" && /[\r\n]$/.test(content)) {
+    rows.pop();
+  }
+
+  return rows;
+}
 
 function extOf(filepath: string): string {
   const base = filepath.split("/").pop() ?? "";
@@ -257,6 +324,18 @@ export async function readBlobView(
     return { kind: "image", bytes, contentType: mime, sizeBytes };
   }
 
+  if (ext === "pdf") {
+    if (sizeBytes > PDF_PREVIEW_LIMIT_BYTES) {
+      return {
+        kind: "too-large",
+        bytes,
+        sizeBytes,
+        limitBytes: PDF_PREVIEW_LIMIT_BYTES,
+      };
+    }
+    return { kind: "pdf", bytes, contentType: "application/pdf", sizeBytes };
+  }
+
   if (hasNulByte(bytes)) {
     // Binary: no preview cap. Always download.
     return { kind: "binary", bytes, sizeBytes };
@@ -284,6 +363,9 @@ export async function readBlobView(
   }
   if (HTML_EXTS.has(ext)) {
     return { kind: "html", content, sizeBytes };
+  }
+  if (CSV_EXTS.has(ext)) {
+    return { kind: "csv", content, rows: parseCsvRows(content), sizeBytes };
   }
   return { kind: "text", content, sizeBytes };
 }
