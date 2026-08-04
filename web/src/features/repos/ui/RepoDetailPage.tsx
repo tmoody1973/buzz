@@ -119,6 +119,7 @@ function RepoTabs({
   readme,
   readmeLoading,
   preview,
+  currentPath,
 }: {
   repoId: string;
   treeEntries: TreeEntry[] | undefined;
@@ -128,6 +129,7 @@ function RepoTabs({
   readme: ReadmeResult | null | undefined;
   readmeLoading: boolean;
   preview: boolean;
+  currentPath: string;
 }) {
   const [tab, setTab] = useState<Tab>("code");
 
@@ -167,8 +169,11 @@ function RepoTabs({
             isLoading={treeLoading}
             repoId={repoId}
             preview={preview}
+            currentPath={currentPath}
           />
-          <RepoReadmeSection readme={readme} isLoading={readmeLoading} />
+          {!currentPath && (
+            <RepoReadmeSection readme={readme} isLoading={readmeLoading} />
+          )}
         </>
       )}
       {tab === "commits" && (
@@ -180,10 +185,10 @@ function RepoTabs({
 
 export function RepoDetailPage() {
   const { repoId } = useParams({ from: "/repos/$repoId" });
+  const urlSearch = new URLSearchParams(window.location.search);
   const preview =
-    import.meta.env.DEV &&
-    new URLSearchParams(window.location.search).get("preview") ===
-      "repositories";
+    import.meta.env.DEV && urlSearch.get("preview") === "repositories";
+  const currentPath = urlSearch.get("path")?.replace(/^\/+|\/+$/g, "") ?? "";
   const mockRepo = preview ? getMockRepo(repoId) : undefined;
   const showMockRepo = Boolean(mockRepo);
   const {
@@ -206,7 +211,7 @@ export function RepoDetailPage() {
     data: fetchedTreeEntries,
     isLoading: isTreeLoading,
     error: treeError,
-  } = useGitTree(browseOwner, repoName, defaultRef);
+  } = useGitTree(browseOwner, repoName, defaultRef, currentPath || undefined);
   const {
     data: fetchedCommits,
     isLoading: areCommitsLoading,
@@ -322,6 +327,7 @@ export function RepoDetailPage() {
           readme={readme}
           readmeLoading={readmeLoading}
           preview={showMockRepo}
+          currentPath={currentPath}
         />
 
         {/* Clone URLs */}
