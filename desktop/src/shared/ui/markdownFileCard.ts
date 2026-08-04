@@ -15,6 +15,8 @@ export type ResolvedFileCard = {
   href: string;
   filename: string;
   size?: number;
+  kind: "csv" | "generic" | "pdf";
+  mime?: string;
 };
 
 /**
@@ -142,5 +144,47 @@ export function resolveFileCard(
   }
   const filename =
     entry.filename || childText.trim() || href.split("/").pop() || "file";
-  return { href: rewriteRelayUrl(href), filename, size: entry.size };
+  return {
+    href,
+    filename,
+    kind: classifyFileKind(entry.m, filename, href),
+    mime: entry.m,
+    size: entry.size,
+  };
+}
+
+function pathExtension(value: string): string | undefined {
+  let pathname: string;
+  try {
+    pathname = new URL(value).pathname;
+  } catch {
+    pathname = value.split(/[?#]/, 1)[0];
+  }
+  const lastDot = pathname.lastIndexOf(".");
+  if (lastDot < 0 || lastDot === pathname.length - 1) return undefined;
+  return pathname.slice(lastDot + 1).toLowerCase();
+}
+
+function classifyFileKind(
+  mime: string,
+  filename: string,
+  href: string,
+): ResolvedFileCard["kind"] {
+  const normalizedMime = mime.toLowerCase();
+  const filenameExtension = pathExtension(filename);
+  const hrefExtension = pathExtension(href);
+  const extension = filenameExtension ?? hrefExtension;
+
+  if (normalizedMime === "application/pdf" || extension === "pdf") {
+    return "pdf";
+  }
+  if (
+    normalizedMime === "text/csv" ||
+    normalizedMime === "application/csv" ||
+    normalizedMime === "text/comma-separated-values" ||
+    extension === "csv"
+  ) {
+    return "csv";
+  }
+  return "generic";
 }
