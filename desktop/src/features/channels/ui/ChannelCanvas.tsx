@@ -8,11 +8,12 @@ import {
 import { useChannelNavigation } from "@/shared/context/ChannelNavigationContext";
 import { Button } from "@/shared/ui/button";
 import { Markdown } from "@/shared/ui/markdown";
-import { Textarea } from "@/shared/ui/textarea";
 import {
   isRelayUnreachableError,
   RELAY_UNREACHABLE_SHORT,
 } from "@/shared/lib/relayError";
+
+import { ChannelCanvasEditor } from "./ChannelCanvasEditor";
 
 type ChannelCanvasProps = {
   channelId: string | null;
@@ -72,12 +73,9 @@ export function ChannelCanvas({
   if (isEditing) {
     return (
       <div className="space-y-3">
-        <Textarea
-          aria-label="Canvas content"
-          className="min-h-48 font-mono text-sm"
-          data-testid="channel-canvas-editor"
+        <ChannelCanvasEditor
           disabled={setCanvasMutation.isPending}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={setDraft}
           placeholder="Write your canvas content in Markdown..."
           value={draft}
         />
